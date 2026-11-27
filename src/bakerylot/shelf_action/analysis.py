@@ -7,9 +7,10 @@ def per_unit_discount(price_cents: int, percent: int) -> int:
     return max(1, int((Decimal(price_cents) * Decimal(percent) / 100).quantize(Decimal(1), rounding=ROUND_HALF_UP)))
 
 
-def authorize(requests: tuple[MarkdownRequest, ...], budget_cents: int, per_sku: int = 18):
+def authorize(requests: tuple[MarkdownRequest, ...], budget_cents: int, per_sku: int = 18, *, donation_holds=None):
     if min(budget_cents, per_sku) < 0:
         raise ValueError("NEGATIVE_ALLOWANCE")
+    holds = donation_holds or {}
     allocated = []
     duplicate = defaultdict(int)
     position = defaultdict(int)
@@ -20,16 +21,19 @@ def authorize(requests: tuple[MarkdownRequest, ...], budget_cents: int, per_sku:
         count = 0
         amount = per_unit_discount(line.price_cents, line.markdown_pct)
         station_sku = (line.station, line.sku)
+        open_pool = line.at_risk - holds.get(line.lot, 0)
         if duplicate[line.lot] > 1:
             reason = "批次重复待核对"
         elif line.decision != "可申请折价":
             reason = line.decision
         elif line.at_risk <= 0:
             reason = "预期可原价售完"
+        elif open_pool <= 0:
+            reason = "捐赠承诺占用"
         elif position[station_sku] == per_sku:
             reason = "柜台同品限量"
         else:
-            count = min(line.available, line.at_risk, per_sku - position[station_sku], (budget_cents - used) // amount)
+            count = min(line.available, open_pool, per_sku - position[station_sku], (budget_cents - used) // amount)
             reason = "已批准" if count else "折扣额度不足"
         position[station_sku] += count
         used += count * amount

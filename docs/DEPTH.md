@@ -12,6 +12,7 @@
 | M4 折价区间 | 复核校准误差、库存风险上界和工况距离 | 运行证据第 4 段 | `src/bakerylot/markdown_bands/contracts.py` `src/bakerylot/markdown_bands/analysis.py` `src/bakerylot/markdown_bands/service.py` | `tests/test_markdown_bands.py` |
 | M5 促销限量 | 按柜台和商品占用折扣预算与授予量 | 运行证据第 5 段 | `src/bakerylot/shelf_action/contracts.py` `src/bakerylot/shelf_action/analysis.py` `src/bakerylot/shelf_action/service.py` | `tests/test_shelf_action.py` |
 | M6 日结汇总 | 核对现金、抵扣券和授予额度，跟踪待查单 | 运行证据第 6 段 | `src/bakerylot/drawer_close/contracts.py` `src/bakerylot/drawer_close/analysis.py` `src/bakerylot/drawer_close/service.py` | `tests/test_drawer_close.py` |
+| M7 捐赠承诺 | 按校准上界留足正价货后出当班承诺单，交接幂等确认 | 运行证据第 7 段 | `src/bakerylot/donation_pledge/contracts.py` `src/bakerylot/donation_pledge/analysis.py` `src/bakerylot/donation_pledge/service.py` | `tests/test_donation_pledge.py` |
 
 ## 陷阱登记
 
@@ -26,3 +27,6 @@
 | TRAP-43 | 校准桶没有验证样本 | 空集合误显示为百分之零 | 用 None 明示不可用并挂起审批 | `src/bakerylot/markdown_bands/analysis.py` | `tests/test_markdown_bands.py::test_no_validation_history_has_explicit_state` |
 | TRAP-44 | 当前样本远超历史支持 | 相信高销量误把余货放行 | 分位误差区间并拒绝超距离样本 | `src/bakerylot/markdown_bands/analysis.py` | `tests/test_markdown_bands.py::test_distribution_shift_holds_high_forecast` |
 | TRAP-53 | 一条与多条库存合并推断 | 按推断批重估缩放参数 | 存储不可变训练矩并逐样本计算 | `src/bakerylot/leftover_curve/analysis.py` | `tests/test_leftover_curve.py::test_mixed_batches_do_not_shift_predictions` |
+| TRAP-61 | 捐赠承诺与折价核准同时提交 | 同一份库存被折价和捐赠两头占 | 已生效的一方照旧，承诺只取校准上界外且未被核准占用的件数 | `src/bakerylot/donation_pledge/analysis.py` `src/bakerylot/shelf_action/analysis.py` | `tests/test_donation_pledge.py::test_markdown_and_pledge_never_share_inventory` |
+| TRAP-62 | 捐赠已过账但确认中断后重试 | 重复出单或交接件数重复扣减 | 单号按内容确定，交接流水按号去重，重试返回原单 | `src/bakerylot/donation_pledge/service.py` | `tests/test_donation_pledge.py::test_interrupted_confirm_retry_counts_handover_once` |
+| TRAP-63 | 取货时刻已到下架时间 | 已下架炉次仍写入承诺单 | 半开营业区间判定，到点炉次不入单 | `src/bakerylot/donation_pledge/analysis.py` | `tests/test_donation_pledge.py::test_pickup_at_expiry_excludes_lot` |

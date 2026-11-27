@@ -41,22 +41,23 @@ def preferred(current, option):
     return option if current is None or choice_order(option) < choice_order(current) else current
 
 
-def eligible_lots(proposals):
+def eligible_lots(proposals, donation_holds=None):
+    holds = donation_holds or {}
     multiplicities = defaultdict(int)
     for lot in proposals:
         multiplicities[lot.lot] += 1
     return sorted(
         (lot for lot in proposals
          if multiplicities[lot.lot] == 1 and lot.decision == "可申请折价"
-         and lot.at_risk > 0 and lot.available > 0 and isfinite(lot.priority)),
+         and lot.at_risk - holds.get(lot.lot, 0) > 0 and lot.available > 0 and isfinite(lot.priority)),
         key=lambda item: (item.station, item.sku, item.lot),
     )
 
 
-def options_for_lot(lot: MarkdownRequest, cap: int):
+def options_for_lot(lot: MarkdownRequest, cap: int, *, held: int = 0):
     unit_value = max(1, round(10_000 * lot.priority / lot.at_risk))
     unit_cost = per_unit_discount(lot.price_cents, lot.markdown_pct)
-    count = min(cap, lot.available, lot.at_risk)
+    count = min(cap, lot.available, lot.at_risk - held)
     return (
         CounterChoice(n, n * unit_cost, n * unit_value, ((lot.lot, n),) if n else ())
         for n in range(count + 1)
@@ -82,11 +83,12 @@ def prune_counter(states):
     return kept
 
 
-def counter_frontier(lots, per_counter_sku, budget):
+def counter_frontier(lots, per_counter_sku, budget, donation_holds=None):
+    holds = donation_holds or {}
     empty = CounterChoice(0, 0, 0, ())
     states = {(0, 0): empty}
     for source in lots:
-        options = tuple(options_for_lot(source, per_counter_sku))
+        options = tuple(options_for_lot(source, per_counter_sku, held=holds.get(source.lot, 0)))
         next_states = {}
         for previous in states.values():
             for proposal in options:
@@ -111,15 +113,16 @@ def prune_store(options):
     return result
 
 
-def estimate_combinations(proposals, budget, counter_limit):
+def estimate_combinations(proposals, budget, counter_limit, *, donation_holds=None):
     if budget < 0 or counter_limit < 0:
         raise ValueError("NEGATIVE_SIMULATION_LIMIT")
+    holds = donation_holds or {}
     by_group = defaultdict(list)
-    for candidate in eligible_lots(proposals):
+    for candidate in eligible_lots(proposals, holds):
         by_group[candidate.station, candidate.sku].append(candidate)
     combinations = [CounterChoice(0, 0, 0, ())]
     for _, lots in sorted(by_group.items()):
-        options = counter_frontier(lots, counter_limit, budget)
+        options = counter_frontier(lots, counter_limit, budget, holds)
         by_cost = {}
         for previous in combinations:
             unspent = budget - previous.cost_cents
@@ -133,11 +136,11 @@ def estimate_combinations(proposals, budget, counter_limit):
     return Comparison(best.benefit, best.cost_cents, best.units, best.selections, len(combinations))
 
 
-def discount_breakdown(proposals, official, optimum):
+def discount_breakdown(proposals, official, optimum, donation_holds=None):
     official_by_lot = {row["lot"]: row for row in official}
     proposed_by_lot = dict(optimum.selections)
     net = []
-    for source in eligible_lots(proposals):
+    for source in eligible_lots(proposals, donation_holds):
         active = official_by_lot.get(source.lot, {})
         approved = active.get("units", 0)
         simulated = proposed_by_lot.get(source.lot, 0)

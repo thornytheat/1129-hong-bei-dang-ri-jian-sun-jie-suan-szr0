@@ -3,7 +3,7 @@ from bakerylot.pipeline import run
 
 def test_operating_sample_through_receipt_reconcile():
     batch = run(40)
-    assert len(batch["stages"]) == 6
+    assert len(batch["stages"]) == 7
     assert len(batch["rows"]) >= 12
     assert any(row["reason"] == "盘亏待核对" for row in batch["rows"])
     assert 0 < batch["metrics"]["预留折扣（元）"] <= 40

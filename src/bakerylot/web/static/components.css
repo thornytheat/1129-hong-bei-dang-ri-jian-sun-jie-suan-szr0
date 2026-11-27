@@ -51,3 +51,7 @@ td {min-width:60px;max-width:216px;overflow-wrap:anywhere;}
 .skip:focus {transform:none;}
 
 .receipt-roll{margin:0;padding:5px 0;} .receipt-roll div{display:flex;justify-content:space-between;gap:10px;border-bottom:1px dashed var(--border);padding:10px 3px;} .receipt-roll dd{font-weight:bold;} 
+.donation-actions {display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;}
+.donation-actions span {color:var(--muted);font-size:.84rem;}
+#donation-rows details {margin-top:10px;}
+#donation-rows summary {cursor:pointer;color:var(--muted);font-size:.84rem;margin-bottom:6px;}

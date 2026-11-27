@@ -39,6 +39,15 @@
           <input id="row-filter" type="search" autocomplete="off" aria-label="筛选记录" placeholder="筛选记录"></div>
           <div id="rows" class="table-scroll" tabindex="0" role="region" aria-label="折价结算单"></div>
         </section>
+        <section class="panel donation" aria-labelledby="donation-heading">
+          <div class="panel-heading"><h2 id="donation-heading">当班捐赠承诺单</h2><p id="donation-summary"></p></div>
+          <div class="donation-actions">
+            <button id="pledge" class="primary" type="button" disabled>出承诺单</button>
+            <button id="handover" class="quiet" type="button" disabled>确认交接</button>
+            <span id="donation-state" role="status"></span>
+          </div>
+          <div id="donation-rows" class="table-scroll" tabindex="0" role="region" aria-label="捐赠承诺明细"></div>
+        </section>
         <section id="evidence" class="panel evidence" aria-labelledby="evidence-heading">
           <div class="panel-heading"><h2 id="evidence-heading" tabindex="-1">炉次与回款凭证</h2><p id="evidence-summary"></p></div>
           <div id="stage-records" class="table-scroll" tabindex="0" role="region" aria-label="环节证据"></div>

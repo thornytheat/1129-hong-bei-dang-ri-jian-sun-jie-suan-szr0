@@ -9,12 +9,17 @@ from .leftover_curve import service as demand
 from .markdown_bands import service as uncertainty
 from .shelf_action import service as approvals
 from .drawer_close import service as closing
+from .donation_pledge import service as donations
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 def stage(title, summary, records):
     return {"title": title, "summary": summary, "records": records}
+
+
+def policy():
+    return loads((ROOT / "configs" / "bakery_policy.json").read_text(encoding="utf-8"))
 
 
 def read_documents(folder: Path, filename: str):
@@ -41,11 +46,12 @@ def assess_model(history, prior_day, product, coverage):
     return baseline, band
 
 
-def run(capacity: int | None = None, *, dataset: Path | None = None) -> dict:
-    config = loads((ROOT / "configs" / "bakery_policy.json").read_text(encoding="utf-8"))
+def run(capacity: int | None = None, *, dataset: Path | None = None, donation_holds=None, donation_note=None) -> dict:
+    config = policy()
     budget = config["capacity_yuan"] if capacity is None else capacity
     if not 1 <= budget <= 100:
         raise ValueError("DISCOUNT_BUDGET_RANGE")
+    holds = dict(donation_holds or {})
     source = ROOT / "sample_data" if dataset is None else dataset
     files = ("oven_handover.ndjson", "counter_postings.ndjson", "dayend_history.ndjson", "register_receipts.ndjson", "voucher_campaigns.ndjson")
     (oven_rows, movements, past_rows, slips, campaigns), hashes = zip(*(read_documents(source, name) for name in files), strict=True)
@@ -73,7 +79,7 @@ def run(capacity: int | None = None, *, dataset: Path | None = None) -> dict:
         proposals.append({**result, "station": ticket.station, "sku": ticket.sku,
                           "available": stock["sellable"], "markdown_pct": config["markdown_pct"]})
     requests = approvals.inspect(proposals)
-    authorized, used = approvals.authorize(requests.records, budget * 100, per_sku=config["per_counter_sku"])
+    authorized, used = approvals.authorize(requests.records, budget * 100, per_sku=config["per_counter_sku"], donation_holds=holds)
     for ticket, stock in zip(current, usable, strict=True):
         if stock["variance"]:
             authorized.append({"lot": ticket.lot, "station": ticket.station, "sku": ticket.sku, "available": 0,
@@ -85,15 +91,34 @@ def run(capacity: int | None = None, *, dataset: Path | None = None) -> dict:
     audit_id = closing.revision_key(policies={**config, "budget_yuan": budget}, inputs=hashes, evidence=receipts)
     rows = [{**row, "reserved_yuan": round(row["reserved"] / 100, 2)} for row in authorized]
     diagnostics = approvals.estimate_combinations(
-        requests.records, budget * 100, config["per_counter_sku"]
+        requests.records, budget * 100, config["per_counter_sku"], donation_holds=holds
     )
-    comparison = approvals.discount_breakdown(requests.records, rows, diagnostics)
+    comparison = approvals.discount_breakdown(requests.records, rows, diagnostics, donation_holds=holds)
     trials, denied = demand.recent_replay(
         history.records, config["day"],
         {(ticket.station, ticket.sku) for ticket in current}, 6
     )
     replay = demand.replay_summary(trials)
     transfer_check = demand.replay_held_stations(history.records, config["day"])
+    if donation_note is None:
+        markdown_units = {row["lot"]: row["units"] for row in authorized}
+        proposal_by_lot = {item["lot"]: item for item in proposals}
+        candidates = []
+        for ticket, stock in zip(current, usable, strict=True):
+            proposal = proposal_by_lot.get(ticket.lot)
+            candidates.append({
+                "lot": ticket.lot, "station": ticket.station, "sku": ticket.sku,
+                "available": stock["sellable"],
+                "sale_high": proposal["sale_high"] if proposal else 0,
+                "markdown_held": markdown_units.get(ticket.lot, 0),
+                "pledged_hold": holds.get(ticket.lot, 0),
+                "expiry": ticket.arrival_min + ticket.shelf_minutes,
+                "calibrated": proposal is not None and proposal["decision"] != "验证为空",
+                "in_support": proposal is None or proposal["decision"] != "超出历史工况",
+                "variance": bool(stock["variance"]),
+            })
+        donation_note = donations.preview(candidates, day=config["day"],
+                                          pickup_min=config["pickup_min"], capacity_yuan=budget)
     stages = [
         stage("炉次流水", f"截止前仍可售 {len(current)} 炉，需查 {len(current_errors) + len(intake.rejected)} 条", [ovens.lot_clock(ticket, config["minute"]) for ticket in current] + current_errors + [x.evidence() for x in intake.rejected]),
         stage("损耗核算", f"已处理 {ledger.read_count} 条变动，报损及捐赠 {totals['disposed']} 件", usable + ledger_errors),
@@ -101,13 +126,16 @@ def run(capacity: int | None = None, *, dataset: Path | None = None) -> dict:
         stage("折价区间", f"批准前核对 {len(forecasts)} 个区间和历史距离", [{"商品": sku, **uncertainty.summarize(model[1])} for sku, model in training.items()]),
         stage("促销限量", f"按 ¥{budget} 上限预留 ¥{used/100:.2f}", rows + [diagnostics.evidence()] + comparison + approvals.stock_movements(rows)),
         stage("日结汇总", f"{receipts_summary['approved']} 张收据验证通过，{receipts_summary['exceptions']} 张待查", receipts + [line.evidence() for line in cashbook] + coupon_issues),
+        stage("捐赠承诺", donations.summary(donation_note), donations.records(donation_note)),
     ]
     series = [{"label": row["lot"], "value": row["at_risk"]} for row in sorted(rows, key=lambda row: row["lot"])[:12]]
     return {"metrics": {"仍可售件数": totals["sellable"], "预留折扣（元）": used / 100,
+                        "当班捐赠承诺（件）": donation_note["total"],
                         "待查收据": receipts_summary["exceptions"], "通过收据实收（元）": receipts_summary["net_cents"] / 100},
             "columns": {"lot": "炉次", "station": "柜台", "sku": "商品", "available": "可售", "at_risk": "滞销预测",
                         "units": "核准件数", "reserved_yuan": "预留金额（元）", "reason": "处置"},
-            "rows": rows, "series": series, "stages": stages, "audit_id": audit_id, "ranking_scenario": {
+            "rows": rows, "series": series, "stages": stages, "audit_id": audit_id, "donation": donation_note,
+            "ranking_scenario": {
                 "budget_cents": budget * 100, "comparison": comparison,
                 "reservations": approvals.burn_curve(rows),
             }, "model_replay": [trial.evidence() for trial in trials]}

@@ -89,6 +89,36 @@ function renderRows() {
     renderTable(byId('rows'), visible, active.columns, openRecord);
 }
 
+const DONATION_COLUMNS = {lot:'炉次', station:'柜台', sku:'商品', available:'可售', sale_high:'正价保留', markdown_held:'折价占用', pledged:'承诺件数', handed:'已交接', outstanding:'剩余可领'};
+const EXCLUSION_COLUMNS = {lot:'炉次', station:'柜台', sku:'商品', reason:'不入单原因'};
+
+function clockText(minute) {
+    return `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+}
+
+function renderDonation(donation) {
+    if (!donation) return;
+    byId('donation-summary').textContent = `取货 ${clockText(donation.pickup_min)} · 承诺 ${donation.total} 件 · 已交接 ${donation.handed_total} 件 · 剩余可领 ${donation.outstanding_total} 件`;
+    byId('donation-state').textContent = donation.note ? `单号 ${donation.note} · ${donation.status}` : donation.status;
+    byId('pledge').disabled = donation.status !== '待出单' || !donation.total;
+    byId('handover').disabled = donation.status !== '已出单';
+    const target = byId('donation-rows');
+    target.replaceChildren();
+    if (donation.lines.length) {
+        target.append(tableFor(donation.lines, Object.keys(DONATION_COLUMNS), DONATION_COLUMNS));
+    } else {
+        target.append(named('p', '当前条件下没有可承诺炉次', 'empty'));
+    }
+    if (donation.exclusions.length) {
+        const details = named('details');
+        details.append(named('summary', `不入单炉次（${donation.exclusions.length}）`));
+        const box = named('div');
+        box.append(tableFor(donation.exclusions, Object.keys(EXCLUSION_COLUMNS), EXCLUSION_COLUMNS));
+        details.append(box);
+        target.append(details);
+    }
+}
+
 function openRecord(record) {
     selectedRow = record;
     selection = 'record';
@@ -134,6 +164,7 @@ function render(snapshot) {
     byId('export').disabled = false;
     renderMetrics(snapshot.metrics);
     renderRows();
+    renderDonation(snapshot.donation);
     renderEvidence();
     const chart = byId('chart');
     chart.replaceChildren();
@@ -193,6 +224,40 @@ byId('export').addEventListener('click', () => {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 byId('print')?.addEventListener('click', () => window.print());
+
+byId('pledge').addEventListener('click', async () => {
+    if (!active) return;
+    const button = byId('pledge');
+    button.disabled = true;
+    announce('正在出单');
+    try {
+        const capacity = active.ranking_scenario ? active.ranking_scenario.budget_cents / 100 : undefined;
+        render(await getResult('/api/donations/pledge', {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(capacity === undefined ? {} : {capacity})
+        }));
+        announce('承诺单已出');
+    } catch (error) {
+        announce(error.message, true);
+        renderDonation(active.donation);
+    }
+});
+byId('handover').addEventListener('click', async () => {
+    if (!active?.donation?.note) return;
+    const button = byId('handover');
+    button.disabled = true;
+    announce('正在确认交接');
+    try {
+        render(await getResult('/api/donations/confirm', {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({note: active.donation.note})
+        }));
+        announce('交接已确认');
+    } catch (error) {
+        announce(error.message, true);
+        renderDonation(active.donation);
+    }
+});
 
 (async () => {
     try {

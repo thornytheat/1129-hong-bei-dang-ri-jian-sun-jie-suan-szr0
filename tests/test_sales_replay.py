@@ -96,7 +96,8 @@ def test_live_workbench_budget_and_receipt_proofs_reconcile(budget):
     assert summary["budget_cents"] == budget*100
     assert summary["reservations"][-1]["累计分"] == official <= budget*100
     assert report["metrics"]["预留折扣（元）"] == official/100
-    assert sum(record["登记实收（分）"] for record in report["stages"][-1]["records"] if "柜台" in record) >= report["metrics"]["通过收据实收（元）"]*100
+    closing = next(stage for stage in report["stages"] if stage["title"] == "日结汇总")
+    assert sum(record["登记实收（分）"] for record in closing["records"] if "柜台" in record) >= report["metrics"]["通过收据实收（元）"]*100
     assert report["model_replay"]
     assert all(0<=item["原价售罄"]<=item["留出炉次数"] for item in report["model_replay"])
 

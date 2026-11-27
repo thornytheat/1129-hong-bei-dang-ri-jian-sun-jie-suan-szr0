@@ -1,6 +1,7 @@
 {
   "day": 28,
   "minute": 1140,
+  "pickup_min": 1266,
   "rain_mm": 4.2,
   "capacity_yuan": 80,
   "per_counter_sku": 18,
